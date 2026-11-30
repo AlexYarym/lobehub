@@ -9,9 +9,8 @@ import {
 } from '@pierre/trees';
 import { FileTree as PierreFileTree, useFileTreeSelection } from '@pierre/trees/react';
 import debug from 'debug';
-import type { DragEvent, ForwardedRef, KeyboardEvent, MouseEvent } from 'react';
+import type { DragEvent, KeyboardEvent, MouseEvent } from 'react';
 import {
-  forwardRef,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
@@ -70,6 +69,11 @@ export const buildFileAppearanceCSS = (paths: string[], declarations: string): s
         )
         .join(',\n')} {\n${declarations}\n}`;
 
+// Folder paths are the only ones ending in a slash (see buildSegment). Expansion
+// scans skip the files up front: asking the model about every file of a large
+// project costs tens of milliseconds per scan, on every expand and every reset.
+const isDirectoryPath = (path: string): boolean => path.endsWith('/');
+
 const getItemSafely = (model: FileTreeModel, path: string): FileTreeItemHandle | null => {
   try {
     return model.getItem(path);
@@ -100,14 +104,11 @@ interface ExplorerTreeInnerProps<TData> extends ExplorerTreeProps<TData> {
   requestTreeRebuild: () => void;
 }
 
-function ExplorerTreeInner<TData>(
-  props: ExplorerTreeInnerProps<TData>,
-  ref: ForwardedRef<ExplorerTreeHandle>,
-) {
+function ExplorerTreeInner<TData>(props: ExplorerTreeInnerProps<TData>) {
   const propsRef = useRef(props);
   propsRef.current = props;
 
-  const { requestTreeRebuild } = props;
+  const { ref, requestTreeRebuild } = props;
 
   const adapterRef = useSingleton(() => ({
     current: normalizeTree(props.nodes),
@@ -305,6 +306,7 @@ function ExplorerTreeInner<TData>(
     const a = adapterRef.current;
     const expandedPaths: string[] = [];
     for (const path of a.paths) {
+      if (!isDirectoryPath(path)) continue;
       if (asDirectory(getItemSafely(model, path))?.isExpanded()) expandedPaths.push(path);
     }
     const selectedPaths = model.getSelectedPaths().filter((path) => a.idByPath.has(path));
@@ -353,6 +355,7 @@ function ExplorerTreeInner<TData>(
       const a = adapterRef.current;
       const nextExpanded: string[] = [];
       for (const [id, path] of a.pathById) {
+        if (!isDirectoryPath(path)) continue;
         const dir = asDirectory(getItemSafely(model, path));
         if (dir?.isExpanded()) nextExpanded.push(id);
       }
@@ -400,6 +403,7 @@ function ExplorerTreeInner<TData>(
     const nextExpandedIds: string[] = [];
     const directoryEntries: { dir: FileTreeDirectoryHandle; shouldExpand: boolean }[] = [];
     for (const [id, path] of a.pathById) {
+      if (!isDirectoryPath(path)) continue;
       const dir = asDirectory(getItemSafely(model, path));
       if (!dir) continue;
       const shouldExpand = nextExpandedIdSet.has(id);
@@ -454,6 +458,7 @@ function ExplorerTreeInner<TData>(
         const nextExpandedIds: string[] = [];
         const directoryEntries: { dir: FileTreeDirectoryHandle; shouldExpand: boolean }[] = [];
         for (const [id, path] of next.pathById) {
+          if (!isDirectoryPath(path)) continue;
           const dir = asDirectory(getItemSafely(model, path));
           if (!dir) continue;
           const shouldExpand = nextExpandedIdSet.has(id);
@@ -477,6 +482,7 @@ function ExplorerTreeInner<TData>(
     if (!nextExpandedIds) {
       nextExpandedIds = [];
       for (const [id, path] of prev.pathById) {
+        if (!isDirectoryPath(path)) continue;
         const dir = asDirectory(getItemSafely(model, path));
         if (dir?.isExpanded()) nextExpandedIds.push(id);
       }
@@ -616,6 +622,7 @@ function ExplorerTreeInner<TData>(
         const want = new Set(ids);
         const a = adapterRef.current;
         for (const [nodeId, path] of a.pathById) {
+          if (!isDirectoryPath(path)) continue;
           const dir = asDirectory(getItemSafely(model, path));
           if (!dir) continue;
           const shouldExpand = want.has(nodeId);
@@ -744,24 +751,17 @@ function ExplorerTreeInner<TData>(
   );
 }
 
-const ExplorerTreeInnerWithRef = forwardRef(ExplorerTreeInner) as <TData>(
-  props: ExplorerTreeInnerProps<TData> & { ref?: ForwardedRef<ExplorerTreeHandle> },
-) => ReturnType<typeof ExplorerTreeInner>;
-
 // Owns the escape hatch for an unusable tree model: bumping the generation
 // remounts the inner component, which builds a fresh model from the current
 // paths. Kept in a parent so the inner component can ask for its own remount.
-function ExplorerTree<TData>({
-  ref,
-  ...props
-}: ExplorerTreeProps<TData> & { ref?: ForwardedRef<ExplorerTreeHandle> }) {
+function ExplorerTree<TData>({ ref, ...props }: ExplorerTreeProps<TData>) {
   const [generation, setGeneration] = useState(0);
   const requestTreeRebuild = useCallback(() => setGeneration((value) => value + 1), []);
 
   return (
-    <ExplorerTreeInnerWithRef
+    <ExplorerTreeInner
+      key={`${generation}:${props.itemHeight ?? ''}:${props.density ?? ''}`}
       {...props}
-      key={generation}
       ref={ref}
       requestTreeRebuild={requestTreeRebuild}
     />

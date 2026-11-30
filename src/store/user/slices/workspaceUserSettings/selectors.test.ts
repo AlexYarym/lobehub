@@ -1,24 +1,38 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { UserStore } from '@/store/user';
 
 import { workspaceUserSettingsSelectors } from './selectors';
 
-const state = (workspaceId: string | null, topicOnlyMine?: boolean) =>
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  getActiveWorkspaceId: () => 'ws-1',
+}));
+
+const store = (preference: object, source?: 'server' | 'storage') =>
   ({
-    workspaceUserPreference: { topicOnlyMine },
-    workspaceUserPreferenceWorkspaceId: workspaceId,
+    workspaceUserPreference: preference,
+    workspaceUserPreferenceReplica: { entries: source ? { 'ws-1': { source } } : {} },
   }) as unknown as UserStore;
 
-describe('workspaceUserSettingsSelectors.topicOnlyMine', () => {
-  it('reads the filter for the workspace the bucket was loaded for', () => {
-    expect(workspaceUserSettingsSelectors.topicOnlyMine('ws-1')(state('ws-1', true))).toBe(true);
-    expect(workspaceUserSettingsSelectors.topicOnlyMine('ws-1')(state('ws-1', false))).toBe(false);
+const { sidebarSetupPreview } = workspaceUserSettingsSelectors;
+
+describe('sidebarSetupPreview', () => {
+  it('previews the team pins for cached choices from an earlier visit', () => {
+    expect(sidebarSetupPreview(store({ sidebarPinnedItemIds: ['a'] }, 'storage'))).toBe('teamPins');
   });
 
-  /** @example Switching from a workspace back to personal mode keeps the old bucket in the store. */
-  it('ignores a bucket left over from another workspace or in personal mode', () => {
-    expect(workspaceUserSettingsSelectors.topicOnlyMine(null)(state('ws-1', true))).toBe(false);
-    expect(workspaceUserSettingsSelectors.topicOnlyMine('ws-2')(state('ws-1', true))).toBe(false);
+  it('previews the recommended Agents for a member with nothing saved yet', () => {
+    expect(sidebarSetupPreview(store({}))).toBe('recommended');
+  });
+
+  it('previews nothing once the sidebar is set up', () => {
+    expect(sidebarSetupPreview(store({ sidebarInitialized: true }, 'storage'))).toBeNull();
+  });
+
+  it('previews nothing once the server answered without setting the sidebar up', () => {
+    // The server sets the sidebar up in that same answer whenever it can, so
+    // a guess from the preference's shape would only contradict it.
+    expect(sidebarSetupPreview(store({}, 'server'))).toBeNull();
+    expect(sidebarSetupPreview(store({ sidebarHiddenGroupIds: ['g'] }, 'server'))).toBeNull();
   });
 });
